@@ -1,77 +1,31 @@
-name: Discord Release Sync
+name: Discord Release Announcement
 
 on:
   release:
-    types: [published, deleted]
+    types: [published, created, prereleased]
 
 jobs:
-  sync-discord:
+  notify:
     runs-on: ubuntu-latest
     steps:
-      - name: Post or Delete Discord Notification
+      - name: Send release message to Discord
         env:
           WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK }}
-          GIST_ID: ${{ secrets.GIST_ID }}
-          GIST_TOKEN: ${{ secrets.GIST_TOKEN }}
-          ACTION: ${{ github.event.action }}
-          RELEASE_ID: ${{ github.event.release.id }}
           RELEASE_NAME: ${{ github.event.release.name }}
           TAG_NAME: ${{ github.event.release.tag_name }}
           RELEASE_NOTES: ${{ github.event.release.body }}
           RELEASE_URL: ${{ github.event.release.html_url }}
           AUTHOR: ${{ github.actor }}
         run: |
-          # 1. Fetch the current JSON map from your Secret Gist
-          curl -s -H "Authorization: token $GIST_TOKEN" \
-            "https://github.com" | \
-            jq -r '.files["discord-messages.json"].content' > message-map.json
+          JSON_PAYLOAD=$(jq -n \
+            --arg content "🎉 **New Release: $RELEASE_NAME ($TAG_NAME)** is now live!
+          
+          $RELEASE_NOTES
 
-          if [ "$ACTION" == "published" ]; then
-            # 2. Build the Discord message payload
-            JSON_PAYLOAD=$(jq -n \
-              --arg content "🎉 **New Release: $RELEASE_NAME ($TAG_NAME)** is now live!
-            Published by **$AUTHOR**
+          Download & View: $RELEASE_URL" \
+            '{content: $content}')
 
-            **What's New:**
-            $RELEASE_NOTES
-
-            Download & View: $RELEASE_URL" \
-              '{content: $content}')
-
-            # 3. Post to Discord with ?wait=true to get the Message ID
-            RESPONSE=$(curl -s -H "Content-Type: application/json" \
-              -X POST \
-              -d "$JSON_PAYLOAD" \
-              "${WEBHOOK_URL}?wait=true")
-
-            MSG_ID=$(echo "$RESPONSE" | jq -r '.id')
-
-            # 4. Add the new Release ID -> Message ID to the local JSON
-            if [ "$MSG_ID" != "null" ] && [ -n "$MSG_ID" ]; then
-              jq --arg rid "$RELEASE_ID" --arg mid "$MSG_ID" '.[$rid] = $mid' message-map.json > tmp.json && mv tmp.json message-map.json
-              echo "Saved Message ID $MSG_ID for Release $RELEASE_ID"
-            fi
-
-          elif [ "$ACTION" == "deleted" ]; then
-            # 2. Look up the Message ID for the deleted release
-            MSG_ID=$(jq -r --arg rid "$RELEASE_ID" '.[$rid]' message-map.json)
-
-            # 3. Delete the message from Discord and remove it from the JSON
-            if [ "$MSG_ID" != "null" ] && [ -n "$MSG_ID" ]; then
-              curl -s -X DELETE "${WEBHOOK_URL}/messages/${MSG_ID}"
-              jq --arg rid "$RELEASE_ID" 'del(.[$rid])' message-map.json > tmp.json && mv tmp.json message-map.json
-              echo "Deleted Discord Message ID $MSG_ID"
-            else
-              echo "No matching Discord message ID found for Release $RELEASE_ID"
-            fi
-          fi
-
-          # 5. Save the updated JSON back to your Secret Gist
-          UPDATED_CONTENT=$(cat message-map.json)
-          GIST_PAYLOAD=$(jq -n --arg content "$UPDATED_CONTENT" '{files: {"discord-messages.json": {content: $content}}}')
-
-          curl -s -X PATCH \
-            -H "Authorization: token $GIST_TOKEN" \
-            -H "Content-Type: application/json" \
-            -d "$GIST_PAYLOAD" \
-            "https://github.com" > /dev/null
+          curl -f -H "Content-Type: application/json" \
+               -X POST \
+               -d "$JSON_PAYLOAD" \
+               "$WEBHOOK_URL"
