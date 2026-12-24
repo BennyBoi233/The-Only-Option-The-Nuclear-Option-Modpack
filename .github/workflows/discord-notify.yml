@@ -20,9 +20,7 @@ jobs:
         run: |
           JSON_PAYLOAD=$(jq -n \
             --arg content "🎉 **New Release: $RELEASE_NAME ($TAG_NAME)** is now live!
-          Published by **$AUTHOR**
 
-          **What's New:**
           $RELEASE_NOTES
 
           Download & View: $RELEASE_URL" \
