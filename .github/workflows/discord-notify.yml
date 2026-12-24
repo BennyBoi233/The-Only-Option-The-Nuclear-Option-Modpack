@@ -1,0 +1,27 @@
+name: Custom Discord Notification
+
+on:
+  push:
+    branches: [ "main" ]
+
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Send custom message to Discord
+        env:
+          WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK }}
+          AUTHOR: ${{ github.actor }}
+          COMMIT_MSG: ${{ github.event.head_commit.message }}
+          COMMIT_URL: ${{ github.event.head_commit.url }}
+        run: |
+          JSON_PAYLOAD=$(jq -n \
+            --arg content "🚀 **$AUTHOR** just pushed new code to main!
+          > *\"$COMMIT_MSG\"*
+          Check it out here: $COMMIT_URL" \
+            '{content: $content}')
+
+          curl -H "Content-Type: application/json" \
+               -X POST \
+               -d "$JSON_PAYLOAD" \
+               "$WEBHOOK_URL"
